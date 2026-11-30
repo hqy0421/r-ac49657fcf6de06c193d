@@ -1,0 +1,38 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+env:
+  APP_NAME: 'fs-db'
+  MIGRATOR_NAME: 'fs-db-migrator'
+  MAINTAINER: 'Zhizhchenko Gleb <zhizhchienko0162@gmail.com>'
+  DESC: 'FS DB server'
+  BIN_PATH: 'usr/local/bin/${APP_NAME}'
+  MIGRATOR_PATH: 'usr/local/bin/${MIGRATOR_NAME}'
+  SERVICE_PATH: 'lib/systemd/system/${APP_NAME}.service'
+  CONF_PATH: 'etc/${APP_NAME}/${APP_NAME}.conf'
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+      - name: Generate changelog
+        run: |
+          wget https://github.com/git-chglog/git-chglog/releases/download/0.9.1/git-chglog_linux_amd64
+          chmod +x git-chglog_linux_amd64
+          ./git-chglog_linux_amd64 --output ./changelog $(git describe --tags $(git rev-list --tags --max-count=1))
+      - name: Create Release
+        id: create-release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ github.ref }}
+          body_path: ./changelog

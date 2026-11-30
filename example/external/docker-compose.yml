@@ -1,0 +1,21 @@
+volumes:
+  db:
+  data1:
+  data2:
+
+services:
+  db:
+    restart: always
+    image: ghcr.io/glebziz/fs_db:latest
+    volumes:
+      - db:/var/lib/fs_db
+      - data1:/var/lib/fs_db/storage1
+      - data2:/var/lib/fs_db/storage2
+      - ./example.pem:/etc/cert/example.pem
+      - ./example.key:/etc/cert/example.key
+    environment:
+      - ROOT_DIRS=/var/lib/fs_db/storage1;/var/lib/fs_db/storage2
+      - TLS_CERT=/etc/cert/example.pem
+      - TLS_KEY=/etc/cert/example.key
+    ports:
+      - "8888:8888"
