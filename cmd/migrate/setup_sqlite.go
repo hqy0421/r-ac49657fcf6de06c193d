@@ -9,6 +9,8 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
+// setupSqlite opens the legacy SQLite database and brings its schema up to the
+// latest version, matching the migration the application used to perform.
 func setupSqlite(ctx context.Context, sqlitePath string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite3", sqlitePath)
 	if err != nil {
@@ -16,6 +18,7 @@ func setupSqlite(ctx context.Context, sqlitePath string) (*sql.DB, error) {
 	}
 
 	goose.SetBaseFS(migrations)
+
 	err = goose.SetDialect("sqlite3")
 	if err != nil {
 		return nil, fmt.Errorf("set dialect: %w", err)

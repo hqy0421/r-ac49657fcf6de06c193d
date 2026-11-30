@@ -1,73 +1,91 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"embed"
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 )
-
-//go:embed migrations/*.sql
-var migrations embed.FS
 
 func main() {
 	ctx := context.Background()
 
 	if len(os.Args) < 3 {
-		fmt.Printf("Usage: %s <sqlite_db> <badger_db>\n", os.Args[0])
+		fmt.Printf("Usage: %s <sqlite_db> <badger_db> [flags]\n", os.Args[0])
+		fmt.Println()
+		fmt.Println("Flags:")
+		fmt.Println("  --batch-size int      number of records written per durable batch (default 1000)")
+		fmt.Println("  --on-conflict string  abort, overwrite or keep-target (default \"abort\")")
+		fmt.Println("  --reset               discard saved progress and start over")
+		fmt.Println("  --verify              only verify target against source; never write")
+		fmt.Println("  -y                    skip the interactive confirmation")
 		return
 	}
 
-	sqlitePath := os.Args[1]
-	badgerPath := os.Args[2]
+	opts, err := parseFlags(os.Args[3:])
+	if err != nil {
+		fmt.Printf("Parse flags: %v\n", err)
+		return
+	}
 
-	scanner := bufio.NewReader(os.Stdin)
-	fmt.Println("Running a migration may overwrite the latest version of the file contents if the badger database was not empty.")
-
-loop:
-	for {
-		var choice string
-		fmt.Print("Are you sure you want to continue? [y/N] ")
-		choice, err := scanner.ReadString('\n')
-		if err != nil {
-			slog.Error("Read string",
-				slog.Any("err", err),
-			)
-			return
-		}
-
-		choice = strings.TrimSpace(choice)
-		switch strings.ToLower(choice) {
-		case "y", "yes":
-			break loop
-		case "n", "no", "":
+	if !opts.Yes && !opts.VerifyOnly {
+		if !confirm() {
 			fmt.Println("Aborting...")
 			return
 		}
 	}
 
+	err = run(ctx, os.Args[1], os.Args[2], opts)
+	if err != nil {
+		fmt.Printf("Migration error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, sqlitePath, badgerPath string, opts options) error {
 	db, err := setupSqlite(ctx, sqlitePath)
 	if err != nil {
-		fmt.Printf("Setup sqlite error: %v\n", err)
-		return
+		return fmt.Errorf("setup sqlite: %w", err)
 	}
 	defer db.Close()
 
 	r, err := setupRepos(badgerPath)
 	if err != nil {
-		fmt.Printf("Setup repos error: %v\n", err)
-		return
+		return fmt.Errorf("setup repos: %w", err)
 	}
 	defer r.p.Close()
 
-	err = migrateAll(ctx, db, r)
+	rep, err := runMigration(ctx, db, r, opts)
 	if err != nil {
-		fmt.Printf("Migrate all error: %v\n", err)
-		return
+		return err
 	}
 
-	fmt.Println("Migration complete.")
+	fmt.Printf("Verification passed: %s\n", rep)
+	if !opts.VerifyOnly {
+		fmt.Println("Migration complete.")
+	}
+
+	return nil
+}
+
+func confirm() bool {
+	fmt.Println("Running a migration may overwrite the latest version of the file contents " +
+		"if the badger database was not empty.")
+	fmt.Println("Progress is saved after every batch; an interrupted run resumes on the next start.")
+
+	fmt.Print("Are you sure you want to continue? [y/N] ")
+
+	var choice string
+	_, err := fmt.Scanln(&choice)
+	if err != nil {
+		slog.Error("Read confirmation", slog.Any("err", err))
+		return false
+	}
+
+	switch choice {
+	case "y", "Y", "yes", "Yes":
+		return true
+	default:
+		return false
+	}
 }
